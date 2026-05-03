@@ -1,0 +1,1393 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VOID SPACE · Holographic 3D Viewer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tween.js/18.6.4/tween.umd.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap');
+
+  :root {
+    --cyan: #00f5ff;
+    --cyan-dim: rgba(0,245,255,0.15);
+    --cyan-mid: rgba(0,245,255,0.4);
+    --magenta: #ff00ff;
+    --gold: #ffd700;
+    --dark: #020814;
+    --panel: rgba(2,20,40,0.85);
+    --border: rgba(0,245,255,0.3);
+    --glow: 0 0 20px rgba(0,245,255,0.5), 0 0 40px rgba(0,245,255,0.2);
+    --glow-strong: 0 0 30px rgba(0,245,255,0.8), 0 0 60px rgba(0,245,255,0.4);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--dark);
+    color: var(--cyan);
+    font-family: 'Share Tech Mono', monospace;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* ─── CANVAS ─────────────────────────── */
+  #canvas-container {
+    position: fixed; inset: 0;
+    z-index: 1;
+  }
+  #three-canvas { display: block; width: 100%; height: 100%; }
+
+  /* ─── GRID OVERLAY ─────────────────────── */
+  .grid-overlay {
+    position: fixed; inset: 0; z-index: 2;
+    pointer-events: none;
+    background:
+      linear-gradient(rgba(0,245,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,245,255,0.03) 1px, transparent 1px);
+    background-size: 60px 60px;
+    animation: gridPulse 4s ease-in-out infinite;
+  }
+  @keyframes gridPulse {
+    0%,100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* ─── SCANLINES ─────────────────────── */
+  .scanlines {
+    position: fixed; inset: 0; z-index: 2; pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg, transparent, transparent 2px,
+      rgba(0,0,0,0.08) 2px, rgba(0,0,0,0.08) 4px
+    );
+  }
+
+  /* ─── CORNER BRACKETS ─────────────────────── */
+  .corner { position: fixed; z-index: 10; pointer-events: none; }
+  .corner::before,.corner::after { content:''; position:absolute; background:var(--cyan); }
+  .corner-tl { top:12px; left:12px; }
+  .corner-tr { top:12px; right:12px; transform: scaleX(-1); }
+  .corner-bl { bottom:12px; left:12px; transform: scaleY(-1); }
+  .corner-br { bottom:12px; right:12px; transform: scale(-1); }
+  .corner::before { width:30px; height:2px; top:0; left:0; box-shadow:var(--glow); }
+  .corner::after  { width:2px; height:30px; top:0; left:0; box-shadow:var(--glow); }
+
+  /* ─── HUD TOP BAR ─────────────────────── */
+  .hud-top {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 60px;
+    background: linear-gradient(180deg, rgba(2,8,20,0.95) 0%, transparent 100%);
+    border-bottom: 1px solid rgba(0,245,255,0.1);
+  }
+  .logo {
+    font-family: 'Orbitron', monospace;
+    font-weight: 900; font-size: 18px;
+    letter-spacing: 6px;
+    color: var(--cyan);
+    text-shadow: var(--glow);
+  }
+  .logo span { color: var(--magenta); }
+  .hud-status {
+    display: flex; gap: 24px; align-items: center;
+    font-size: 10px; letter-spacing: 2px; color: rgba(0,245,255,0.6);
+  }
+  .status-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--cyan); display: inline-block; margin-right: 6px;
+    animation: blink 1.5s infinite;
+  }
+  .status-dot.red { background: #ff4466; }
+  .status-dot.green { background: #00ff88; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+  /* ─── UPLOAD ZONE ─────────────────────── */
+  #upload-zone {
+    position: fixed; inset: 0; z-index: 30;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(0,20,40,0.97) 0%, rgba(2,8,20,0.99) 100%);
+    transition: opacity 0.6s, visibility 0.6s;
+  }
+  #upload-zone.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+
+  .upload-ring {
+    position: relative; width: 280px; height: 280px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+  }
+  .ring {
+    position: absolute; border-radius: 50%;
+    border: 1px solid rgba(0,245,255,0.3);
+    animation: spinRing linear infinite;
+  }
+  .ring-1 { width:100%; height:100%; animation-duration:12s; border-top-color:var(--cyan); border-right-color:transparent; }
+  .ring-2 { width:80%; height:80%; animation-duration:8s; animation-direction:reverse; border-bottom-color:var(--magenta); border-left-color:transparent; }
+  .ring-3 { width:60%; height:60%; animation-duration:5s; border-top-color:var(--gold); border-right-color:transparent; }
+  @keyframes spinRing { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
+
+  .upload-core {
+    position: relative; z-index:2;
+    width: 120px; height: 120px;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    text-align: center;
+    border: 1px solid var(--cyan-mid);
+    border-radius: 50%;
+    background: var(--cyan-dim);
+    box-shadow: var(--glow), inset 0 0 30px rgba(0,245,255,0.1);
+    transition: all 0.3s;
+  }
+  .upload-ring:hover .upload-core,
+  .upload-ring.drag-over .upload-core {
+    background: rgba(0,245,255,0.25);
+    box-shadow: var(--glow-strong), inset 0 0 50px rgba(0,245,255,0.2);
+  }
+  .upload-icon { font-size: 32px; margin-bottom: 4px; }
+  .upload-core small { font-size: 9px; letter-spacing: 1px; color: rgba(0,245,255,0.7); }
+
+  .upload-title {
+    font-family: 'Orbitron', monospace; font-size: 24px; font-weight: 900;
+    letter-spacing: 8px; margin-top: 40px; text-shadow: var(--glow);
+  }
+  .upload-sub {
+    font-size: 11px; letter-spacing: 3px; color: rgba(0,245,255,0.5);
+    margin-top: 12px;
+  }
+  .format-tags { display:flex; gap:12px; margin-top:20px; }
+  .tag {
+    padding: 4px 14px; border: 1px solid var(--border);
+    font-size: 10px; letter-spacing: 2px;
+    background: var(--cyan-dim); color: var(--cyan);
+    clip-path: polygon(6px 0%, 100% 0%, calc(100% - 6px) 100%, 0% 100%);
+  }
+  #file-input { display: none; }
+
+  /* ─── SIDE PANEL LEFT ─────────────────────── */
+  .panel {
+    position: fixed; z-index: 20;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(12px);
+    padding: 16px;
+  }
+  .panel-left {
+    left: 16px; top: 50%; transform: translateY(-50%);
+    width: 200px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .panel-right {
+    right: 16px; top: 50%; transform: translateY(-50%);
+    width: 200px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+
+  .panel-title {
+    font-family: 'Orbitron', monospace; font-size: 9px;
+    letter-spacing: 3px; color: rgba(0,245,255,0.5);
+    border-bottom: 1px solid var(--border); padding-bottom: 8px;
+    margin-bottom: 2px;
+  }
+
+  /* Sliders */
+  .ctrl-row { display:flex; flex-direction:column; gap:4px; }
+  .ctrl-label {
+    font-size: 9px; letter-spacing: 2px;
+    color: rgba(0,245,255,0.6);
+    display: flex; justify-content: space-between;
+  }
+  .ctrl-label span { color: var(--cyan); }
+
+  input[type=range] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 2px;
+    background: linear-gradient(90deg, var(--cyan) var(--pct,50%), rgba(0,245,255,0.15) var(--pct,50%));
+    border-radius: 2px; outline: none; cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--cyan); box-shadow: 0 0 8px var(--cyan);
+    cursor: pointer;
+  }
+
+  /* Color picker */
+  .color-row { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; }
+  .color-swatch {
+    width: 22px; height: 22px; border-radius: 3px;
+    cursor: pointer; border: 2px solid transparent;
+    transition: all 0.2s;
+    clip-path: polygon(4px 0%, 100% 0%, calc(100% - 4px) 100%, 0% 100%);
+  }
+  .color-swatch:hover, .color-swatch.active { border-color: white; transform: scale(1.2); }
+  .color-custom-wrap { position:relative; }
+  .color-custom {
+    width: 22px; height: 22px; padding: 0; border: 2px solid var(--border);
+    background: transparent; cursor: pointer; border-radius: 3px;
+  }
+
+  /* Buttons */
+  .holo-btn {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 8px 12px;
+    background: var(--cyan-dim);
+    border: 1px solid var(--border);
+    color: var(--cyan); font-family: 'Share Tech Mono', monospace;
+    font-size: 10px; letter-spacing: 2px;
+    cursor: pointer; transition: all 0.2s;
+    clip-path: polygon(8px 0%, 100% 0%, calc(100% - 8px) 100%, 0% 100%);
+    width: 100%;
+  }
+  .holo-btn:hover {
+    background: rgba(0,245,255,0.25);
+    box-shadow: var(--glow); color: white;
+  }
+  .holo-btn.active, .holo-btn.locked {
+    background: rgba(255,0,255,0.2);
+    border-color: var(--magenta);
+    color: var(--magenta);
+    box-shadow: 0 0 15px rgba(255,0,255,0.4);
+  }
+  .holo-btn.vr-btn {
+    background: linear-gradient(135deg, rgba(255,215,0,0.1), rgba(255,0,255,0.1));
+    border-color: var(--gold);
+    color: var(--gold);
+    font-family: 'Orbitron', monospace; font-weight: 700;
+    padding: 12px;
+  }
+  .holo-btn.vr-btn:hover {
+    background: linear-gradient(135deg, rgba(255,215,0,0.25), rgba(255,0,255,0.25));
+    box-shadow: 0 0 25px rgba(255,215,0,0.5);
+  }
+
+  /* Separator */
+  .sep { height: 1px; background: var(--border); margin: 2px 0; }
+
+  /* ─── VR MODE ─────────────────────────── */
+  #vr-overlay {
+    position: fixed; inset: 0; z-index: 5;
+    pointer-events: none; display: none;
+  }
+  #vr-overlay.active { display: block; }
+
+  .vr-hud {
+    position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+    z-index: 25; display: none; flex-direction: column; align-items: center; gap: 10px;
+  }
+  .vr-hud.active { display: flex; }
+
+  .vr-reticle {
+    position: fixed; left: 50%; top: 50%; z-index: 25;
+    transform: translate(-50%, -50%);
+    pointer-events: none; display: none;
+  }
+  .vr-reticle.active { display: block; }
+  .vr-reticle svg { animation: reticlePulse 2s ease-in-out infinite; }
+  @keyframes reticlePulse { 0%,100%{opacity:0.6} 50%{opacity:1} }
+
+  .vr-info {
+    font-size: 10px; letter-spacing: 2px; color: rgba(0,245,255,0.5);
+    text-align: center;
+    background: var(--panel); border: 1px solid var(--border);
+    padding: 8px 20px;
+  }
+  .vr-coords {
+    font-size: 11px; letter-spacing: 1px; color: var(--cyan);
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  /* ─── LOADING BAR ─────────────────────────── */
+  #loading {
+    position: fixed; inset: 0; z-index: 40;
+    background: var(--dark);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 24px; display: none;
+  }
+  .load-title {
+    font-family: 'Orbitron', monospace; font-size: 14px; letter-spacing: 6px;
+    color: var(--cyan); text-shadow: var(--glow);
+  }
+  .load-bar-wrap {
+    width: 300px; height: 2px; background: rgba(0,245,255,0.15);
+    position: relative; overflow: hidden;
+  }
+  .load-bar {
+    height: 100%; background: var(--cyan);
+    box-shadow: var(--glow); width: 0%;
+    transition: width 0.1s;
+  }
+  .load-pct { font-size: 11px; color: rgba(0,245,255,0.6); letter-spacing: 2px; }
+
+  /* ─── MODEL INFO ─────────────────────────── */
+  .model-info {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    z-index: 20;
+    background: var(--panel); border: 1px solid var(--border);
+    padding: 8px 24px; display: none;
+    font-size: 10px; letter-spacing: 2px; color: rgba(0,245,255,0.6);
+    text-align: center;
+    clip-path: polygon(12px 0%, 100% 0%, calc(100% - 12px) 100%, 0% 100%);
+  }
+  .model-info.visible { display: block; }
+  .model-info b { color: var(--cyan); font-weight: normal; }
+
+  /* ─── NOTIFICATION ─────────────────────────── */
+  #notif {
+    position: fixed; top: 70px; right: 20px; z-index: 50;
+    background: var(--panel); border: 1px solid var(--cyan-mid);
+    padding: 10px 20px; font-size: 10px; letter-spacing: 2px;
+    color: var(--cyan); box-shadow: var(--glow);
+    opacity: 0; transform: translateX(20px);
+    transition: all 0.3s; pointer-events: none;
+  }
+  #notif.show { opacity: 1; transform: translateX(0); }
+
+  /* ─── WIREFRAME TOGGLE ─────────────────────────── */
+  .toggle-row { display:flex; align-items:center; justify-content:space-between; }
+  .toggle-switch {
+    width: 36px; height: 18px; background: rgba(0,245,255,0.1);
+    border: 1px solid var(--border); border-radius: 9px;
+    cursor: pointer; position: relative; transition: all 0.3s;
+  }
+  .toggle-switch.on { background: rgba(0,245,255,0.3); border-color: var(--cyan); }
+  .toggle-switch::after {
+    content:''; position:absolute; width:12px; height:12px;
+    background: rgba(0,245,255,0.4); border-radius: 50%;
+    top:2px; left:2px; transition: all 0.3s;
+  }
+  .toggle-switch.on::after { left:20px; background:var(--cyan); box-shadow:0 0 6px var(--cyan); }
+
+  /* Mobile hint */
+  .mobile-hint {
+    position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%);
+    z-index: 20; font-size: 9px; letter-spacing: 2px;
+    color: rgba(0,245,255,0.3); display: none; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+
+<!-- ─── DOM ─────────────────────────── -->
+<div id="canvas-container">
+  <canvas id="three-canvas"></canvas>
+</div>
+<div class="grid-overlay"></div>
+<div class="scanlines"></div>
+<div class="corner corner-tl"></div>
+<div class="corner corner-tr"></div>
+<div class="corner corner-bl"></div>
+<div class="corner corner-br"></div>
+
+<!-- Top bar -->
+<div class="hud-top">
+  <div class="logo">VOID<span>·</span>SPACE</div>
+  <div class="hud-status">
+    <span><span class="status-dot green"></span>SISTEMA ONLINE</span>
+    <span id="hud-mode"><span class="status-dot"></span>MODO ESTÁNDAR</span>
+    <span id="hud-model-name">SIN MODELO</span>
+  </div>
+  <div style="font-size:10px;letter-spacing:2px;color:rgba(0,245,255,0.4);" id="hud-time">00:00:00</div>
+</div>
+
+<!-- Upload zone -->
+<div id="upload-zone">
+  <div class="upload-ring" id="drop-area">
+    <div class="ring ring-1"></div>
+    <div class="ring ring-2"></div>
+    <div class="ring ring-3"></div>
+    <div class="upload-core" onclick="document.getElementById('file-input').click()">
+      <div class="upload-icon">⬡</div>
+      <small>CARGAR</small>
+      <small>MODELO</small>
+    </div>
+  </div>
+  <div class="upload-title">HOLOGRAPHIC VIEWER</div>
+  <div class="upload-sub">ARRASTRA TU ARCHIVO O HAZ CLIC</div>
+  <div class="format-tags">
+    <div class="tag">STL</div>
+    <div class="tag">GLB</div>
+    <div class="tag">GLTF</div>
+  </div>
+  <input type="file" id="file-input" accept=".stl,.glb,.gltf">
+</div>
+
+<!-- Loading -->
+<div id="loading">
+  <div class="load-title">INICIALIZANDO HOLOGRAMAS</div>
+  <div class="load-bar-wrap"><div class="load-bar" id="load-bar"></div></div>
+  <div class="load-pct" id="load-pct">0%</div>
+</div>
+
+<!-- Left panel -->
+<div class="panel panel-left" id="panel-left" style="display:none">
+  <div class="panel-title">◈ TRANSFORMACIÓN</div>
+
+  <div class="ctrl-row">
+    <div class="ctrl-label">ESCALA <span id="lbl-scale">1.0</span></div>
+    <input type="range" id="sl-scale" min="0.05" max="5" step="0.01" value="1">
+  </div>
+
+  <div class="ctrl-row">
+    <div class="ctrl-label">ROT X <span id="lbl-rx">0°</span></div>
+    <input type="range" id="sl-rx" min="-180" max="180" step="1" value="0">
+  </div>
+  <div class="ctrl-row">
+    <div class="ctrl-label">ROT Y <span id="lbl-ry">0°</span></div>
+    <input type="range" id="sl-ry" min="-180" max="180" step="1" value="0">
+  </div>
+  <div class="ctrl-row">
+    <div class="ctrl-label">ROT Z <span id="lbl-rz">0°</span></div>
+    <input type="range" id="sl-rz" min="-180" max="180" step="1" value="0">
+  </div>
+
+  <div class="sep"></div>
+  <div class="panel-title">◈ APARIENCIA</div>
+
+  <div class="ctrl-row">
+    <div class="ctrl-label">OPACIDAD <span id="lbl-opacity">100%</span></div>
+    <input type="range" id="sl-opacity" min="0.05" max="1" step="0.01" value="1">
+  </div>
+  <div class="ctrl-row">
+    <div class="ctrl-label">METALICIDAD <span id="lbl-metal">50%</span></div>
+    <input type="range" id="sl-metal" min="0" max="1" step="0.01" value="0.5">
+  </div>
+  <div class="ctrl-row">
+    <div class="ctrl-label">RUGOSIDAD <span id="lbl-rough">50%</span></div>
+    <input type="range" id="sl-rough" min="0" max="1" step="0.01" value="0.5">
+  </div>
+
+  <div class="sep"></div>
+  <div class="panel-title">◈ COLOR</div>
+  <div class="color-row">
+    <div class="color-swatch active" style="background:#00f5ff" data-color="#00f5ff"></div>
+    <div class="color-swatch" style="background:#ff00ff" data-color="#ff00ff"></div>
+    <div class="color-swatch" style="background:#ffd700" data-color="#ffd700"></div>
+    <div class="color-swatch" style="background:#00ff88" data-color="#00ff88"></div>
+    <div class="color-swatch" style="background:#ff4444" data-color="#ff4444"></div>
+    <div class="color-swatch" style="background:#ffffff" data-color="#ffffff"></div>
+    <div class="color-swatch" style="background:#334466" data-color="#334466"></div>
+    <div class="color-custom-wrap">
+      <input type="color" class="color-custom" id="color-custom" value="#00f5ff" title="Color personalizado">
+    </div>
+  </div>
+</div>
+
+<!-- Right panel -->
+<div class="panel panel-right" id="panel-right" style="display:none">
+  <div class="panel-title">◈ VISUALIZACIÓN</div>
+
+  <div class="toggle-row">
+    <span style="font-size:9px;letter-spacing:2px;color:rgba(0,245,255,0.6)">WIREFRAME</span>
+    <div class="toggle-switch" id="tog-wire"></div>
+  </div>
+  <div class="toggle-row" style="margin-top:6px">
+    <span style="font-size:9px;letter-spacing:2px;color:rgba(0,245,255,0.6)">HOLO SCAN</span>
+    <div class="toggle-switch" id="tog-holo"></div>
+  </div>
+  <div class="toggle-row" style="margin-top:6px">
+    <span style="font-size:9px;letter-spacing:2px;color:rgba(0,245,255,0.6)">AUTO ROTAR</span>
+    <div class="toggle-switch on" id="tog-autorot"></div>
+  </div>
+
+  <div class="sep"></div>
+  <div class="panel-title">◈ ENTORNO</div>
+  <div class="ctrl-row">
+    <div class="ctrl-label">LUZ AMB. <span id="lbl-amb">50%</span></div>
+    <input type="range" id="sl-amb" min="0" max="2" step="0.01" value="0.6">
+  </div>
+  <div class="ctrl-row">
+    <div class="ctrl-label">EXPOSICIÓN <span id="lbl-exp">100%</span></div>
+    <input type="range" id="sl-exp" min="0.1" max="3" step="0.01" value="1">
+  </div>
+
+  <div class="sep"></div>
+  <div class="panel-title">◈ CONTROL</div>
+
+  <button class="holo-btn" id="btn-lock">⊡ BLOQUEAR POSICIÓN</button>
+  <button class="holo-btn" id="btn-reset">↺ RESETEAR VISTA</button>
+  <button class="holo-btn" id="btn-center">⊕ CENTRAR MODELO</button>
+  <button class="holo-btn" id="btn-new">⬡ NUEVO MODELO</button>
+
+  <div class="sep"></div>
+  <button class="holo-btn vr-btn" id="btn-vr">◉ MODO VR ESPACIAL</button>
+</div>
+
+<!-- VR reticle -->
+<div class="vr-reticle" id="vr-reticle">
+  <svg width="40" height="40" viewBox="0 0 40 40">
+    <circle cx="20" cy="20" r="18" fill="none" stroke="rgba(0,245,255,0.4)" stroke-width="1"/>
+    <circle cx="20" cy="20" r="2" fill="rgba(0,245,255,0.8)"/>
+    <line x1="20" y1="4" x2="20" y2="12" stroke="rgba(0,245,255,0.6)" stroke-width="1"/>
+    <line x1="20" y1="28" x2="20" y2="36" stroke="rgba(0,245,255,0.6)" stroke-width="1"/>
+    <line x1="4" y1="20" x2="12" y2="20" stroke="rgba(0,245,255,0.6)" stroke-width="1"/>
+    <line x1="28" y1="20" x2="36" y2="20" stroke="rgba(0,245,255,0.6)" stroke-width="1"/>
+  </svg>
+</div>
+
+<!-- VR HUD -->
+<div class="vr-hud" id="vr-hud">
+  <div class="vr-coords" id="vr-coords">X:0.0 Y:0.0 Z:0.0</div>
+  <div class="vr-info">MODO NAVEGACIÓN ESPACIAL · CLICK+ARRASTRAR: MOVER · SCROLL: ZOOM · ESC: SALIR</div>
+  <button class="holo-btn" id="btn-exit-vr" style="width:200px">✕ SALIR DE VR</button>
+</div>
+
+<!-- Model info -->
+<div class="model-info" id="model-info"></div>
+
+<!-- Notification -->
+<div id="notif"></div>
+
+<!-- Mobile hint -->
+<div class="mobile-hint" id="mobile-hint">TOCA Y ARRASTRA PARA ROTAR · PELLIZCA PARA ZOOM</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// VOID SPACE · Holographic VR 3D Viewer
+// ═══════════════════════════════════════════════════════════════
+
+const canvas = document.getElementById('three-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x020814, 0.015);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 1000);
+camera.position.set(0, 0, 5);
+
+// ─── LIGHTS ─────────────────────────────────────────
+const ambLight = new THREE.AmbientLight(0x00f5ff, 0.6);
+scene.add(ambLight);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+dirLight.position.set(5, 10, 5);
+dirLight.castShadow = true;
+scene.add(dirLight);
+
+const rimLight1 = new THREE.PointLight(0x00f5ff, 2, 30);
+rimLight1.position.set(-5, 3, -3);
+scene.add(rimLight1);
+const rimLight2 = new THREE.PointLight(0xff00ff, 1.5, 30);
+rimLight2.position.set(5, -3, -3);
+scene.add(rimLight2);
+const rimLight3 = new THREE.PointLight(0xffd700, 1, 20);
+rimLight3.position.set(0, -5, 5);
+scene.add(rimLight3);
+
+// ─── SPACE PARTICLES ────────────────────────────────
+const starGeo = new THREE.BufferGeometry();
+const starCount = 3000;
+const starVerts = [];
+for (let i = 0; i < starCount; i++) {
+  starVerts.push((Math.random() - 0.5) * 400, (Math.random() - 0.5) * 400, (Math.random() - 0.5) * 400);
+}
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starVerts, 3));
+const starMat = new THREE.PointsMaterial({ color: 0x88ccff, size: 0.3, transparent: true, opacity: 0.6 });
+const stars = new THREE.Points(starGeo, starMat);
+scene.add(stars);
+
+// Floating particles near origin
+const partGeo = new THREE.BufferGeometry();
+const partCount = 200;
+const partVerts = [], partPhase = [];
+for (let i = 0; i < partCount; i++) {
+  const r = 3 + Math.random() * 4;
+  const theta = Math.random() * Math.PI * 2;
+  const phi = Math.random() * Math.PI;
+  partVerts.push(r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta));
+  partPhase.push(Math.random() * Math.PI * 2);
+}
+partGeo.setAttribute('position', new THREE.Float32BufferAttribute(partVerts, 3));
+const partMat = new THREE.PointsMaterial({ color: 0x00f5ff, size: 0.06, transparent: true, opacity: 0.7 });
+const particles = new THREE.Points(partGeo, partMat);
+scene.add(particles);
+
+// ─── GRID FLOOR ─────────────────────────────────────
+const gridHelper = new THREE.GridHelper(40, 40, 0x00f5ff, 0x001122);
+gridHelper.material.opacity = 0.15;
+gridHelper.material.transparent = true;
+gridHelper.position.y = -3;
+scene.add(gridHelper);
+
+// ─── STATE ──────────────────────────────────────────
+let model = null;
+let modelColor = new THREE.Color('#00f5ff');
+let isLocked = false;
+let isVRMode = false;
+let autoRotate = true;
+let wireframeOn = false;
+let holoScan = false;
+let modelName = '';
+let modelMaterial = null;
+
+// Orbit / VR navigation state
+const orbitState = {
+  isDragging: false,
+  isRightDragging: false,
+  startX: 0, startY: 0,
+  currentX: 0, currentY: 0,
+  phi: Math.PI / 6, theta: 0,
+  radius: 5,
+  target: new THREE.Vector3(0, 0, 0),
+  panTarget: new THREE.Vector3(0, 0, 0)
+};
+
+// VR / fly navigation
+const vrState = {
+  yaw: 0, pitch: 0,
+  isDragging: false, startX: 0, startY: 0,
+  baseYaw: 0, basePitch: 0
+};
+
+// Touch
+const touch = { last: null, dist: 0 };
+
+// ─── HOLO SCAN PLANE ────────────────────────────────
+let scanLine = null;
+function createScanLine() {
+  if (scanLine) { scene.remove(scanLine); scanLine = null; }
+  if (!holoScan || !model) return;
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const geo = new THREE.PlaneGeometry(size.x * 1.5, 0.05);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x00f5ff, transparent: true, opacity: 0.6,
+    side: THREE.DoubleSide
+  });
+  scanLine = new THREE.Mesh(geo, mat);
+  scanLine.rotation.x = Math.PI / 2;
+  scene.add(scanLine);
+}
+
+// ─── LOAD LOADERS ───────────────────────────────────
+// STL Loader (inline)
+class STLLoader {
+  load(url, onLoad, onProgress, onError) {}
+  parse(buffer) {
+    const isBinary = this._isBinary(buffer);
+    if (isBinary) return this._parseBinary(buffer);
+    return this._parseASCII(new TextDecoder().decode(buffer));
+  }
+  _isBinary(buf) {
+    const reader = new DataView(buf);
+    const numFaces = reader.getUint32(80, true);
+    return buf.byteLength === 84 + numFaces * 50;
+  }
+  _parseBinary(buf) {
+    const reader = new DataView(buf);
+    const faces = reader.getUint32(80, true);
+    const geo = new THREE.BufferGeometry();
+    const verts = new Float32Array(faces * 9);
+    const normals = new Float32Array(faces * 9);
+    let offset = 84;
+    for (let i = 0; i < faces; i++) {
+      const nx = reader.getFloat32(offset, true); offset += 4;
+      const ny = reader.getFloat32(offset, true); offset += 4;
+      const nz = reader.getFloat32(offset, true); offset += 4;
+      for (let v = 0; v < 3; v++) {
+        const vi = (i * 3 + v) * 3;
+        normals[vi] = nx; normals[vi+1] = ny; normals[vi+2] = nz;
+        verts[vi]   = reader.getFloat32(offset, true); offset += 4;
+        verts[vi+1] = reader.getFloat32(offset, true); offset += 4;
+        verts[vi+2] = reader.getFloat32(offset, true); offset += 4;
+      }
+      offset += 2;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    geo.setAttribute('normal',   new THREE.BufferAttribute(normals, 3));
+    return geo;
+  }
+  _parseASCII(data) {
+    const geo = new THREE.BufferGeometry();
+    const verts = [], normals = [];
+    const normalRe = /facet\s+normal\s+([\d.eE+\-]+)\s+([\d.eE+\-]+)\s+([\d.eE+\-]+)/g;
+    const vertRe   = /vertex\s+([\d.eE+\-]+)\s+([\d.eE+\-]+)\s+([\d.eE+\-]+)/g;
+    let nm, vm;
+    while ((nm = normalRe.exec(data)) !== null) {
+      const nx = +nm[1], ny = +nm[2], nz = +nm[3];
+      for (let v = 0; v < 3; v++) {
+        vm = vertRe.exec(data);
+        if (!vm) break;
+        verts.push(+vm[1], +vm[2], +vm[3]);
+        normals.push(nx, ny, nz);
+      }
+    }
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.setAttribute('normal',   new THREE.Float32BufferAttribute(normals, 3));
+    return geo;
+  }
+}
+
+// GLB/GLTF Loader (using Three.js r128 GLTFLoader via CDN)
+let gltfLoaderScript = null;
+function loadGLTFLoader(cb) {
+  if (window.THREE_GLTFLoader) { cb(); return; }
+  const s = document.createElement('script');
+  s.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/examples/js/loaders/GLTFLoader.js';
+  s.onload = () => { window.THREE_GLTFLoader = true; cb(); };
+  s.onerror = () => {
+    // Inline minimal GLB parser fallback notice
+    notify('⚠ Usa archivos STL para mejor compatibilidad');
+    cb();
+  };
+  document.head.appendChild(s);
+}
+
+// ─── LOAD MODEL ─────────────────────────────────────
+function loadModel(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  modelName = file.name;
+  document.getElementById('hud-model-name').textContent = file.name.toUpperCase();
+  showLoading(true);
+
+  const reader = new FileReader();
+
+  if (ext === 'stl') {
+    reader.onload = (e) => {
+      animateLoad(() => {
+        try {
+          const loader = new STLLoader();
+          const geo = loader.parse(e.target.result);
+          geo.computeVertexNormals();
+          buildModel(geo);
+          showLoading(false);
+        } catch(err) {
+          showLoading(false);
+          notify('Error al cargar STL: ' + err.message);
+        }
+      });
+    };
+    reader.readAsArrayBuffer(file);
+  } else if (ext === 'glb' || ext === 'gltf') {
+    loadGLTFLoader(() => {
+      reader.onload = (e) => {
+        animateLoad(() => {
+          try {
+            const Loader = THREE.GLTFLoader || (window.THREE && window.THREE.GLTFLoader);
+            if (!Loader) { notify('GLTFLoader no disponible'); showLoading(false); return; }
+            const loader = new Loader();
+            loader.parse(e.target.result, '', (gltf) => {
+              buildGLTFModel(gltf);
+              showLoading(false);
+            }, (err) => {
+              showLoading(false);
+              notify('Error GLB: ' + err.message);
+            });
+          } catch(err) {
+            showLoading(false);
+            notify('Error: ' + err.message);
+          }
+        });
+      };
+      reader.readAsArrayBuffer(file);
+    });
+  } else {
+    showLoading(false);
+    notify('Formato no soportado: .' + ext);
+  }
+}
+
+function buildModel(geo) {
+  if (model) { scene.remove(model); model = null; }
+
+  // Center & scale geometry
+  geo.computeBoundingBox();
+  const box = geo.boundingBox;
+  const center = new THREE.Vector3();
+  box.getCenter(center);
+  geo.translate(-center.x, -center.y, -center.z);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const maxDim = Math.max(size.x, size.y, size.z);
+  const scale = 3 / maxDim;
+
+  modelMaterial = new THREE.MeshStandardMaterial({
+    color: modelColor,
+    metalness: 0.5, roughness: 0.5,
+    transparent: false, opacity: 1,
+    envMapIntensity: 1
+  });
+
+  const mesh = new THREE.Mesh(geo, modelMaterial);
+  mesh.scale.setScalar(scale);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  model = new THREE.Group();
+  model.add(mesh);
+  scene.add(model);
+
+  resetView();
+  showPanels(true);
+  updateModelInfo(size, maxDim);
+  createScanLine();
+  notify('✓ MODELO CARGADO');
+}
+
+function buildGLTFModel(gltf) {
+  if (model) { scene.remove(model); model = null; }
+  model = gltf.scene;
+
+  // Compute bounding box & center
+  const box = new THREE.Box3().setFromObject(model);
+  const center = new THREE.Vector3();
+  box.getCenter(center);
+  model.position.sub(center);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const maxDim = Math.max(size.x, size.y, size.z);
+  const scale = 3 / maxDim;
+  model.scale.setScalar(scale);
+
+  // Collect materials for later color/wireframe control
+  modelMaterial = null; // GLTF may have many materials
+  model.traverse(child => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!modelMaterial) modelMaterial = child.material;
+    }
+  });
+
+  scene.add(model);
+  resetView();
+  showPanels(true);
+  updateModelInfo(size, maxDim);
+  createScanLine();
+  notify('✓ GLB CARGADO');
+}
+
+// ─── SHOW / HIDE ────────────────────────────────────
+function showPanels(v) {
+  document.getElementById('panel-left').style.display  = v ? 'flex' : 'none';
+  document.getElementById('panel-right').style.display = v ? 'flex' : 'none';
+  document.getElementById('model-info').classList.toggle('visible', v);
+  document.getElementById('upload-zone').classList.add('hidden');
+}
+
+function showLoading(v) {
+  document.getElementById('loading').style.display = v ? 'flex' : 'none';
+}
+
+function animateLoad(cb) {
+  let p = 0;
+  const bar = document.getElementById('load-bar');
+  const pct = document.getElementById('load-pct');
+  const iv = setInterval(() => {
+    p += Math.random() * 15;
+    if (p >= 100) { p = 100; clearInterval(iv); setTimeout(cb, 200); }
+    bar.style.width = p + '%';
+    pct.textContent = Math.floor(p) + '%';
+    bar.style.setProperty('--pct', p + '%');
+  }, 60);
+}
+
+function updateModelInfo(size, maxDim) {
+  const info = document.getElementById('model-info');
+  info.innerHTML = `<b>${modelName.toUpperCase()}</b> &nbsp;│&nbsp; ${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)} U`;
+}
+
+function notify(msg) {
+  const el = document.getElementById('notif');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+// ─── RESET / CENTER ──────────────────────────────────
+function resetView() {
+  orbitState.phi = Math.PI / 6;
+  orbitState.theta = 0;
+  orbitState.radius = 5;
+  orbitState.target.set(0, 0, 0);
+  updateOrbitCamera();
+  if (model && !isLocked) {
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.scale.setScalar(parseFloat(document.getElementById('sl-scale').value));
+  }
+  document.getElementById('sl-rx').value = 0;
+  document.getElementById('sl-ry').value = 0;
+  document.getElementById('sl-rz').value = 0;
+  updateSliderDisplays();
+}
+
+function updateOrbitCamera() {
+  const s = orbitState;
+  camera.position.set(
+    s.target.x + s.radius * Math.sin(s.phi) * Math.sin(s.theta),
+    s.target.y + s.radius * Math.cos(s.phi),
+    s.target.z + s.radius * Math.sin(s.phi) * Math.cos(s.theta)
+  );
+  camera.lookAt(s.target);
+}
+
+// ─── CONTROLS ───────────────────────────────────────
+const canvas3d = document.getElementById('three-canvas');
+
+// Mouse
+canvas3d.addEventListener('mousedown', onMouseDown);
+canvas3d.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('mousemove', onMouseMove);
+window.addEventListener('mouseup', () => {
+  orbitState.isDragging = false;
+  orbitState.isRightDragging = false;
+  vrState.isDragging = false;
+});
+canvas3d.addEventListener('wheel', onWheel, { passive: false });
+
+function onMouseDown(e) {
+  e.preventDefault();
+  if (isVRMode) {
+    vrState.isDragging = true;
+    vrState.startX = e.clientX;
+    vrState.startY = e.clientY;
+    vrState.baseYaw   = vrState.yaw;
+    vrState.basePitch = vrState.pitch;
+  } else {
+    if (e.button === 0) {
+      orbitState.isDragging = true;
+    } else if (e.button === 2) {
+      orbitState.isRightDragging = true;
+    }
+    orbitState.startX = e.clientX;
+    orbitState.startY = e.clientY;
+    orbitState.currentX = e.clientX;
+    orbitState.currentY = e.clientY;
+  }
+}
+
+function onMouseMove(e) {
+  if (isVRMode && vrState.isDragging) {
+    const dx = e.clientX - vrState.startX;
+    const dy = e.clientY - vrState.startY;
+    vrState.yaw   = vrState.baseYaw   - dx * 0.003;
+    vrState.pitch = vrState.basePitch - dy * 0.003;
+    vrState.pitch = Math.max(-Math.PI/2.2, Math.min(Math.PI/2.2, vrState.pitch));
+    updateVRCamera();
+  } else if (!isVRMode) {
+    const dx = e.clientX - orbitState.currentX;
+    const dy = e.clientY - orbitState.currentY;
+    orbitState.currentX = e.clientX;
+    orbitState.currentY = e.clientY;
+
+    if (orbitState.isDragging && !isLocked) {
+      orbitState.theta -= dx * 0.008;
+      orbitState.phi   -= dy * 0.008;
+      orbitState.phi = Math.max(0.05, Math.min(Math.PI - 0.05, orbitState.phi));
+      updateOrbitCamera();
+    }
+    if (orbitState.isRightDragging) {
+      const right = new THREE.Vector3();
+      const up    = new THREE.Vector3();
+      right.crossVectors(camera.getWorldDirection(new THREE.Vector3()), camera.up).normalize();
+      up.copy(camera.up);
+      const panSpeed = 0.01 * (orbitState.radius / 5);
+      orbitState.target.addScaledVector(right, -dx * panSpeed);
+      orbitState.target.addScaledVector(up,     dy * panSpeed);
+      updateOrbitCamera();
+    }
+  }
+}
+
+function onWheel(e) {
+  e.preventDefault();
+  if (isVRMode) {
+    // Move forward/backward in VR
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    camera.position.addScaledVector(dir, -e.deltaY * 0.02);
+  } else {
+    orbitState.radius += e.deltaY * 0.01;
+    orbitState.radius = Math.max(0.5, Math.min(50, orbitState.radius));
+    updateOrbitCamera();
+  }
+}
+
+// Touch
+canvas3d.addEventListener('touchstart', onTouchStart, { passive: false });
+canvas3d.addEventListener('touchmove',  onTouchMove,  { passive: false });
+canvas3d.addEventListener('touchend',   () => { orbitState.isDragging = false; touch.last = null; });
+
+function onTouchStart(e) {
+  e.preventDefault();
+  if (e.touches.length === 1) {
+    orbitState.isDragging = true;
+    touch.last = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  } else if (e.touches.length === 2) {
+    orbitState.isDragging = false;
+    touch.dist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+  }
+}
+
+function onTouchMove(e) {
+  e.preventDefault();
+  if (e.touches.length === 1 && touch.last && !isLocked) {
+    const dx = e.touches[0].clientX - touch.last.x;
+    const dy = e.touches[0].clientY - touch.last.y;
+    touch.last = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    if (isVRMode) {
+      vrState.yaw   -= dx * 0.005;
+      vrState.pitch -= dy * 0.005;
+      updateVRCamera();
+    } else {
+      orbitState.theta -= dx * 0.008;
+      orbitState.phi   -= dy * 0.008;
+      orbitState.phi = Math.max(0.05, Math.min(Math.PI - 0.05, orbitState.phi));
+      updateOrbitCamera();
+    }
+  } else if (e.touches.length === 2) {
+    const newDist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    const delta = touch.dist - newDist;
+    touch.dist = newDist;
+    if (isVRMode) {
+      const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+      camera.position.addScaledVector(dir, -delta * 0.05);
+    } else {
+      orbitState.radius += delta * 0.05;
+      orbitState.radius = Math.max(0.5, Math.min(50, orbitState.radius));
+      updateOrbitCamera();
+    }
+  }
+}
+
+// ─── VR MODE ────────────────────────────────────────
+const vrCamPos = new THREE.Vector3(0, 0, 0);
+
+function enterVR() {
+  isVRMode = true;
+  vrState.yaw = 0; vrState.pitch = 0;
+  vrCamPos.set(0, 0, 8);
+  camera.position.copy(vrCamPos);
+  camera.lookAt(0, 0, 0);
+  document.getElementById('vr-reticle').classList.add('active');
+  document.getElementById('vr-hud').classList.add('active');
+  document.getElementById('panel-left').style.display = 'none';
+  document.getElementById('panel-right').style.display = 'none';
+  document.getElementById('hud-mode').innerHTML = '<span class="status-dot" style="background:var(--gold)"></span>MODO VR ESPACIAL';
+  document.body.style.cursor = 'none';
+  notify('◉ MODO VR ACTIVADO · ARRASTRA PARA NAVEGAR · SCROLL PARA AVANZAR');
+}
+
+function exitVR() {
+  isVRMode = false;
+  document.getElementById('vr-reticle').classList.remove('active');
+  document.getElementById('vr-hud').classList.remove('active');
+  document.getElementById('panel-left').style.display = 'flex';
+  document.getElementById('panel-right').style.display = 'flex';
+  document.getElementById('hud-mode').innerHTML = '<span class="status-dot"></span>MODO ESTÁNDAR';
+  document.body.style.cursor = '';
+  updateOrbitCamera();
+  notify('✓ MODO ESTÁNDAR RESTAURADO');
+}
+
+function updateVRCamera() {
+  const dir = new THREE.Vector3(
+    Math.sin(vrState.yaw) * Math.cos(vrState.pitch),
+    Math.sin(vrState.pitch),
+    Math.cos(vrState.yaw) * Math.cos(vrState.pitch)
+  );
+  camera.position.copy(vrCamPos);
+  const lookTarget = new THREE.Vector3().copy(camera.position).add(dir);
+  camera.lookAt(lookTarget);
+
+  const coords = document.getElementById('vr-coords');
+  coords.textContent = `X:${camera.position.x.toFixed(1)} Y:${camera.position.y.toFixed(1)} Z:${camera.position.z.toFixed(1)}`;
+}
+
+// WASD keys for VR movement
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === 'Escape' && isVRMode) exitVR();
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+function processVRKeys() {
+  if (!isVRMode) return;
+  const speed = 0.05;
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const right = new THREE.Vector3().crossVectors(dir, camera.up).normalize();
+
+  if (keys['w'] || keys['arrowup'])    { vrCamPos.addScaledVector(dir, speed); }
+  if (keys['s'] || keys['arrowdown'])  { vrCamPos.addScaledVector(dir, -speed); }
+  if (keys['a'] || keys['arrowleft'])  { vrCamPos.addScaledVector(right, -speed); }
+  if (keys['d'] || keys['arrowright']) { vrCamPos.addScaledVector(right, speed); }
+  if (keys['q']) { vrCamPos.y += speed; }
+  if (keys['e']) { vrCamPos.y -= speed; }
+
+  camera.position.copy(vrCamPos);
+  const lookTarget = new THREE.Vector3().copy(vrCamPos).add(dir);
+  camera.lookAt(lookTarget);
+
+  const coords = document.getElementById('vr-coords');
+  coords.textContent = `X:${vrCamPos.x.toFixed(1)} Y:${vrCamPos.y.toFixed(1)} Z:${vrCamPos.z.toFixed(1)}`;
+}
+
+// ─── SLIDER CONTROLS ────────────────────────────────
+function initSliders() {
+  const def = (id, fn) => {
+    const el = document.getElementById(id);
+    el.addEventListener('input', () => {
+      updateSliderBg(el);
+      fn(parseFloat(el.value), el);
+    });
+    updateSliderBg(el);
+  };
+
+  def('sl-scale', v => {
+    if (model && !isLocked) model.scale.setScalar(v);
+    document.getElementById('lbl-scale').textContent = v.toFixed(2);
+  });
+  def('sl-rx', v => {
+    if (model && !isLocked) model.rotation.x = THREE.MathUtils.degToRad(v);
+    document.getElementById('lbl-rx').textContent = v + '°';
+  });
+  def('sl-ry', v => {
+    if (model && !isLocked) model.rotation.y = THREE.MathUtils.degToRad(v);
+    document.getElementById('lbl-ry').textContent = v + '°';
+  });
+  def('sl-rz', v => {
+    if (model && !isLocked) model.rotation.z = THREE.MathUtils.degToRad(v);
+    document.getElementById('lbl-rz').textContent = v + '°';
+  });
+  def('sl-opacity', v => {
+    if (modelMaterial) { modelMaterial.transparent = v < 1; modelMaterial.opacity = v; }
+    applyToAllMeshes(m => { m.material.transparent = v < 1; m.material.opacity = v; });
+    document.getElementById('lbl-opacity').textContent = Math.round(v*100) + '%';
+  });
+  def('sl-metal', v => {
+    if (modelMaterial && modelMaterial.metalness !== undefined) modelMaterial.metalness = v;
+    applyToAllMeshes(m => { if (m.material.metalness !== undefined) m.material.metalness = v; });
+    document.getElementById('lbl-metal').textContent = Math.round(v*100) + '%';
+  });
+  def('sl-rough', v => {
+    if (modelMaterial && modelMaterial.roughness !== undefined) modelMaterial.roughness = v;
+    applyToAllMeshes(m => { if (m.material.roughness !== undefined) m.material.roughness = v; });
+    document.getElementById('lbl-rough').textContent = Math.round(v*100) + '%';
+  });
+  def('sl-amb', v => {
+    ambLight.intensity = v;
+    document.getElementById('lbl-amb').textContent = Math.round(v/2*100) + '%';
+  });
+  def('sl-exp', v => {
+    renderer.toneMappingExposure = v;
+    document.getElementById('lbl-exp').textContent = Math.round(v/3*100) + '%';
+  });
+}
+
+function updateSliderBg(el) {
+  const min = parseFloat(el.min), max = parseFloat(el.max), val = parseFloat(el.value);
+  const pct = ((val - min) / (max - min) * 100).toFixed(1);
+  el.style.setProperty('--pct', pct + '%');
+  el.style.background = `linear-gradient(90deg, var(--cyan) ${pct}%, rgba(0,245,255,0.15) ${pct}%)`;
+}
+
+function updateSliderDisplays() {
+  ['sl-scale','sl-rx','sl-ry','sl-rz','sl-opacity','sl-metal','sl-rough','sl-amb','sl-exp'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) updateSliderBg(el);
+  });
+}
+
+function applyToAllMeshes(fn) {
+  if (!model) return;
+  model.traverse(c => { if (c.isMesh && c.material) fn(c); });
+}
+
+// ─── COLOR SWATCHES ─────────────────────────────────
+document.querySelectorAll('.color-swatch').forEach(sw => {
+  sw.addEventListener('click', () => {
+    document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+    sw.classList.add('active');
+    const c = sw.dataset.color;
+    applyColor(c);
+  });
+});
+document.getElementById('color-custom').addEventListener('input', e => {
+  document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+  applyColor(e.target.value);
+});
+
+function applyColor(hex) {
+  modelColor.set(hex);
+  if (modelMaterial && modelMaterial.color) modelMaterial.color.set(hex);
+  applyToAllMeshes(m => { if (m.material.color) m.material.color.set(hex); });
+}
+
+// ─── TOGGLES ────────────────────────────────────────
+function initToggles() {
+  document.getElementById('tog-wire').addEventListener('click', function() {
+    wireframeOn = !wireframeOn;
+    this.classList.toggle('on', wireframeOn);
+    if (modelMaterial) modelMaterial.wireframe = wireframeOn;
+    applyToAllMeshes(m => { m.material.wireframe = wireframeOn; });
+  });
+
+  document.getElementById('tog-holo').addEventListener('click', function() {
+    holoScan = !holoScan;
+    this.classList.toggle('on', holoScan);
+    createScanLine();
+    if (!holoScan && scanLine) { scene.remove(scanLine); scanLine = null; }
+  });
+
+  document.getElementById('tog-autorot').addEventListener('click', function() {
+    autoRotate = !autoRotate;
+    this.classList.toggle('on', autoRotate);
+  });
+}
+
+// ─── BUTTONS ────────────────────────────────────────
+document.getElementById('btn-lock').addEventListener('click', function() {
+  isLocked = !isLocked;
+  this.textContent = isLocked ? '⊠ POSICIÓN BLOQUEADA' : '⊡ BLOQUEAR POSICIÓN';
+  this.classList.toggle('locked', isLocked);
+  notify(isLocked ? '⊠ MODELO BLOQUEADO' : '⊡ MODELO LIBRE');
+});
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  if (!isLocked) resetView();
+  else notify('⊠ Desbloquea primero el modelo');
+});
+
+document.getElementById('btn-center').addEventListener('click', () => {
+  orbitState.target.set(0, 0, 0);
+  updateOrbitCamera();
+  notify('⊕ CÁMARA CENTRADA');
+});
+
+document.getElementById('btn-new').addEventListener('click', () => {
+  if (model) { scene.remove(model); model = null; modelMaterial = null; }
+  if (scanLine) { scene.remove(scanLine); scanLine = null; }
+  document.getElementById('upload-zone').classList.remove('hidden');
+  document.getElementById('panel-left').style.display = 'none';
+  document.getElementById('panel-right').style.display = 'none';
+  document.getElementById('model-info').classList.remove('visible');
+  document.getElementById('hud-model-name').textContent = 'SIN MODELO';
+  if (isVRMode) exitVR();
+});
+
+document.getElementById('btn-vr').addEventListener('click', enterVR);
+document.getElementById('btn-exit-vr').addEventListener('click', exitVR);
+
+// ─── FILE HANDLING ───────────────────────────────────
+document.getElementById('file-input').addEventListener('change', e => {
+  if (e.target.files[0]) loadModel(e.target.files[0]);
+});
+
+const dropArea = document.getElementById('drop-area');
+dropArea.addEventListener('dragover', e => { e.preventDefault(); dropArea.classList.add('drag-over'); });
+dropArea.addEventListener('dragleave', () => dropArea.classList.remove('drag-over'));
+dropArea.addEventListener('drop', e => {
+  e.preventDefault();
+  dropArea.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) loadModel(file);
+});
+
+// Also support dropping on the whole canvas when model loaded
+canvas3d.addEventListener('dragover', e => e.preventDefault());
+canvas3d.addEventListener('drop', e => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file) loadModel(file);
+});
+
+// ─── TIME ───────────────────────────────────────────
+function updateTime() {
+  const n = new Date();
+  document.getElementById('hud-time').textContent =
+    String(n.getHours()).padStart(2,'0') + ':' +
+    String(n.getMinutes()).padStart(2,'0') + ':' +
+    String(n.getSeconds()).padStart(2,'0');
+}
+setInterval(updateTime, 1000);
+updateTime();
+
+// ─── RESIZE ─────────────────────────────────────────
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ─── ANIMATION LOOP ──────────────────────────────────
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const t  = clock.getElapsedTime();
+  const dt = clock.getDelta ? 0.016 : 0.016;
+
+  // Stars slow rotation
+  stars.rotation.y = t * 0.01;
+  stars.rotation.x = t * 0.005;
+
+  // Floating particles orbit
+  const positions = partGeo.attributes.position.array;
+  for (let i = 0; i < partCount; i++) {
+    const phase = partPhase[i];
+    const idx = i * 3;
+    const r = 3 + Math.sin(t * 0.3 + phase) * 1.5;
+    const theta2 = t * 0.2 + phase;
+    const phi2   = t * 0.15 + phase * 2;
+    positions[idx]   = r * Math.sin(phi2) * Math.cos(theta2);
+    positions[idx+1] = r * Math.cos(phi2) * 0.5;
+    positions[idx+2] = r * Math.sin(phi2) * Math.sin(theta2);
+  }
+  partGeo.attributes.position.needsUpdate = true;
+
+  // Rim lights pulse
+  rimLight1.intensity = 1.5 + Math.sin(t * 1.3) * 0.5;
+  rimLight2.intensity = 1.0 + Math.sin(t * 0.9 + 1) * 0.5;
+
+  // Model auto rotate (only if not locked and not in slider control)
+  if (model && autoRotate && !isLocked && !orbitState.isDragging) {
+    if (!isVRMode) {
+      orbitState.theta += 0.003;
+      updateOrbitCamera();
+    }
+  }
+
+  // Scan line animation
+  if (scanLine && model) {
+    const box = new THREE.Box3().setFromObject(model);
+    const minY = box.min.y, maxY = box.max.y;
+    scanLine.position.y = minY + ((Math.sin(t * 1.5) * 0.5 + 0.5)) * (maxY - minY);
+    scanLine.material.opacity = 0.3 + Math.sin(t * 3) * 0.3;
+  }
+
+  // VR key movement
+  if (isVRMode) processVRKeys();
+
+  renderer.render(scene, camera);
+}
+
+// ─── INIT ────────────────────────────────────────────
+initSliders();
+initToggles();
+updateOrbitCamera();
+animate();
+
+// Mobile detection
+if ('ontouchstart' in window) {
+  document.getElementById('mobile-hint').style.display = 'block';
+  setTimeout(() => document.getElementById('mobile-hint').style.display = 'none', 4000);
+}
+</script>
+</body>
+</html>
